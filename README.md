@@ -35,6 +35,14 @@ underlying actions.
   ability scores) to the browser and bring them into a new run; each run
   starts with the class's own kit. Every player, guests included, can
   save; saved favorites update automatically as the character progresses.
+- **Floor maps.** Every dungeon has three floors (Surface, Depth, The Deep),
+  and the Map tab draws the one the party is on as a battle map: cave walls,
+  a 5-foot grid, compass, torchlight, water, and the vault glowing at the
+  bottom. Each dungeon has its own look (bone and ash, moss and roots,
+  flooded flagstones, coral seabed, tile and track), rooms get features from
+  their names, and unexplored rooms stay dark. The layout is seeded from the
+  run itself, so every player sees the same map and saves are unchanged.
+  Spec: `specs/002-floor-maps/`.
 - **Status effects** (poisoned, stunned, burning and more) that last one or
   several turns, shown as chips on the turn bar.
 - **Keys and locks.** Find a rusty key and a locked chest or door turns up
