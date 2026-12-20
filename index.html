@@ -206,7 +206,7 @@ h2.scene{font-size:19px; color:var(--gold); margin:22px 0 10px; letter-spacing:.
 .tab.on{color:var(--gold); border-bottom-color:var(--gold)}
 .badge{min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:var(--gold); color:#1a1409;
   font-size:12px; font-weight:700; letter-spacing:0; display:inline-flex; align-items:center; justify-content:center}
-#log[hidden],#ctl[hidden],#rootsview[hidden],#menu[hidden],.badge[hidden]{display:none !important}
+#log[hidden],#ctl[hidden],#rootsview[hidden],#mapview[hidden],#menu[hidden],.badge[hidden]{display:none !important}
 
 /* ---- the Roots view ---- */
 #rootsview{flex:1; overflow-y:auto; padding:16px 20px 24px; min-height:0}
@@ -249,7 +249,27 @@ h2.scene{font-size:19px; color:var(--gold); margin:22px 0 10px; letter-spacing:.
 .rnode.bud.live circle{animation:rbreathe 2.4s ease-in-out infinite}
 @keyframes rbreathe{50%{stroke-opacity:.35}}
 @media (prefers-reduced-motion: reduce){ .rnode.bud.live circle{animation:none} }
-@media(max-width:820px){ #tabs{padding:0 8px} #rootsview{padding:12px 10px 20px} .tab{min-height:44px} }
+@media(max-width:820px){ #tabs{padding:0 8px} #rootsview,#mapview{padding:12px 10px 20px} .tab{min-height:44px} .tab{padding:0 10px} }
+
+/* ---- the Map view ---- */
+#mapview{flex:1; overflow-y:auto; padding:16px 20px 24px; min-height:0}
+.fmapwrap{flex:999 1 460px; min-width:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#000; line-height:0}
+.fmap{width:100%; height:auto; display:block; touch-action:manipulation}
+.flbl{font-size:13px; font-weight:700; text-anchor:middle; pointer-events:none}
+.fcomp{font-size:12px; font-weight:700; fill:#cfc4ae; text-anchor:middle}
+.fscale,.fcart{font-size:11px; letter-spacing:.14em; fill:#cfc4ae; opacity:.8}
+.froom{cursor:pointer; outline:none}
+.froom:hover circle:not(.fhit),.froom:focus-visible circle:not(.fhit){stroke:#fff; stroke-width:2.5}
+.fpulse{animation:fpulse 2.2s ease-in-out infinite; transform-box:fill-box; transform-origin:center}
+@keyframes fpulse{50%{transform:scale(1.35); stroke-opacity:.2}}
+@media (prefers-reduced-motion: reduce){ .fpulse{animation:none} }
+.frooms{display:flex; flex-direction:column; gap:6px; margin:10px 0}
+.frow{display:flex; gap:10px; align-items:center; text-align:left; background:#1b150f; color:var(--ink); border:1px solid var(--line);
+  border-radius:6px; padding:8px 11px; cursor:pointer; min-height:44px; font-size:14px}
+.frow:hover,.frow.sel{border-color:var(--gold)}
+.frow.dark{background:transparent; border-style:dashed; color:var(--dim)}
+.frow b{flex:none; width:22px; color:var(--gold)}
+.frow s{text-decoration:none; color:var(--dim); font-size:12px; margin-left:auto; text-align:right}
 
 /* ---- avatars & creator ---- */
 .av{vertical-align:middle; flex:none}
@@ -396,6 +416,7 @@ h2.scene{font-size:19px; color:var(--gold); margin:22px 0 10px; letter-spacing:.
   <input type="file" id="file" hidden accept=".json" onchange="G.load(this)">
   <nav id="menu" hidden aria-label="Game menu">
     <button class="mi" onclick="G.menu(false); G.tab('roots')">🌱 Roots <span id="mroots"></span></button>
+    <button class="mi" onclick="G.menu(false); G.tab('map')">🗺 Map</button>
     <button class="mi" onclick="G.menu(false); G.openSheet()">📜 Character sheet</button>
     <hr>
     <button class="mi" id="dicebtn" onclick="G.toggleDice()">🎲 Dice Rolls: On</button>
@@ -442,9 +463,11 @@ h2.scene{font-size:19px; color:var(--gold); margin:22px 0 10px; letter-spacing:.
     <div id="tabs" role="tablist" aria-label="Views">
       <button class="tab on" id="tabadv" role="tab" aria-selected="true" onclick="G.tab('adv')">Adventure</button>
       <button class="tab" id="tabroots" role="tab" aria-selected="false" onclick="G.tab('roots')">Roots <span id="rootbadge" class="badge" hidden></span></button>
+      <button class="tab" id="tabmap" role="tab" aria-selected="false" onclick="G.tab('map')">Map <span id="mapbadge" class="badge" hidden>new</span></button>
     </div>
     <div id="mobparty"></div>
     <div id="rootsview" hidden></div>
+    <div id="mapview" hidden></div>
     <div id="log"></div>
     <div id="ctl">
       <div id="enemystat"><b id="enemyname"></b><div class="bar"><i id="enemyhpbar" style="width:100%"></i></div><span id="enemyfx" class="fxrow"></span></div>
@@ -1707,7 +1730,7 @@ function makeMap(dun){
   const adjs=R.shuffle(D.adj||T.adj), dets=R.shuffle(D.detail||T.detail);
   const map=pool.concat([D.vault]).map((r,i)=>({
     ...r, i, adj:adjs[i%adjs.length], det:dets[i%dets.length],
-    searched:false, cleared:false,
+    searched:false, cleared:false, seen:i===0,
     mob: i===9 ? D.boss : (i===0 ? null : rollMob(i, dun)),
     loot: i===9 ? null : (R.d(6)>3 ? R.pick(D.found||T.found) : null)
   }));
@@ -1798,6 +1821,304 @@ function hashStr(s){
   let h=2166136261;
   for(let i=0;i<String(s).length;i++){ h^=String(s).charCodeAt(i); h=Math.imul(h,16777619); }
   return h>>>0;
+}
+
+/* ---------------------------------------------------------- floor maps --- */
+/* Three floors per dungeon, matching the Roots bands and the monster tables:
+   Surface (rooms 0-3), Depth (4-6), The Deep (7+, with the vault). Every map
+   is a pure, seeded function of the dungeon and that floor's own room names,
+   so host and guests draw the same floor and nothing new rides in a save or
+   over the wire. Spec: specs/002-floor-maps/.                                */
+const FLOOR_BANDS=["Surface","Depth","The Deep"];
+const FLOOR_NAMES={
+  barrow: ["The Upper Barrow","The Ossuary Deeps","The Crown Depths"],
+  wake:   ["The Wood's Edge","The Undergrowth","The Heartwood"],
+  chancel:["The Flooded Nave","The Drowned Cloisters","The Sunken Crypt"],
+  reef:   ["The Shallows","The Twilight Reef","The Abyssal Grotto"],
+  subway: ["The Upper Concourse","The Lower Lines","The Lost Loop"]
+};
+// rock: the ground around the dug-out space. wall/hi: the rubble rim.
+// floor: walkable ground. glow: the vault's light. Flags change the drawing.
+const MAP_THEME={
+  barrow: {rock:"#0c0a09", wall:"#3e352d", hi:"#6d6052", floor:"#8b7457", water:"#3d8a9b", glow:"#9a7bff", torch:"#ffad42", deco:"#d8ccb4", base:"bones"},
+  wake:   {rock:"#090d07", wall:"#2e3a24", hi:"#58693e", floor:"#5d6a39", water:"#3a6c66", glow:"#c4f06e", torch:"#ffcf6b", deco:"#1d2a14", base:"trees"},
+  chancel:{rock:"#070a0d", wall:"#363e45", hi:"#5f6b74", floor:"#6e7376", water:"#2d6d8e", glow:"#86dcff", torch:"#ffd27a", deco:"#2a3036", base:"pews", channel:true},
+  reef:   {rock:"#03101a", wall:"#1c454a", hi:"#3d7a73", floor:"#7a7a5e", water:"#1f7f86", glow:"#f3e9ff", torch:"#7ef0d8", deco:"#ff7a6b", base:"coral", flood:true},
+  subway: {rock:"#0b0a0a", wall:"#45362c", hi:"#7a6352", floor:"#7b766b", water:"#4d6a45", glow:"#ffd27a", torch:"#ffe9a8", deco:"#c9c2b0", base:"tiles", rails:true}
+};
+// What a room has in it, by what it is called. First match wins.
+const ROOM_FEATURE=[
+  [/drown|weep|font|fen|withy|tidal|crypt stair|choir|sea gate|storm|bone current|shelf|almonry/i,"water"],
+  [/root|oak|coppice|nurse|fallen|hanging|grove|broken wall|quiet ride|deer/i,"roots"],
+  [/track|rail|platform|abandoned car|pneumatic|loop|express/i,"rails"],
+  [/ossuar|bone|niche|tall|reliquary passage|waiting|pearl beds|ballast/i,"bones"],
+  [/kiln|charcoal|steam|camp|chimney|burn|guard/i,"embers"],
+  [/shrine|chapel|altar|nave|toll stone|chapter|vestry|coin|antechamber|chalk|signal|mezzanine|turnstile|bee/i,"altar"],
+  [/kelp|anemone|net yard|wreck|market/i,"coral"]
+];
+const floorOf=(i)=> i<=3 ? 0 : i<=6 ? 1 : 2;
+const floorRooms=(map,f)=> map.filter(r=>floorOf(r.i)===f);
+function roomFeature(r, last){
+  if(r.i===last) return "vault";
+  for(const [re,k] of ROOM_FEATURE) if(re.test(r.n)) return k;
+  return null;
+}
+// A room is explored once the party has stood in it. Saves from before the
+// `seen` flag existed fall back to "at or before where the party stands".
+function floorExplored(r, at){
+  if(!r) return false;
+  if(r.cleared || r.searched) return true;
+  return r.seen===undefined ? r.i<=at : !!r.seen;
+}
+function seedRng(seed){
+  let a=seed>>>0;
+  return ()=>{ a=(a+0x6D2B79F5)>>>0; let t=a; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; };
+}
+// Smooth path through points (Catmull-Rom as cubic Beziers).
+function smoothPath(p, closed){
+  const n=p.length, P=(k)=> closed ? p[(k+n)%n] : p[Math.max(0,Math.min(n-1,k))];
+  let d=`M${p[0][0].toFixed(1)} ${p[0][1].toFixed(1)}`;
+  for(let k=0;k<(closed?n:n-1);k++){
+    const a=P(k-1), b=P(k), c=P(k+1), e=P(k+2);
+    d+=`C${(b[0]+(c[0]-a[0])/6).toFixed(1)} ${(b[1]+(c[1]-a[1])/6).toFixed(1)} ${(c[0]-(e[0]-b[0])/6).toFixed(1)} ${(c[1]-(e[1]-b[1])/6).toFixed(1)} ${c[0].toFixed(1)} ${c[1].toFixed(1)}`;
+  }
+  return d+(closed?"Z":"");
+}
+const FM_SIZE=760, FM_CELL=230, FM_C0=150;
+function blob(rnd, x, y, r, pts){
+  const n=pts||20, asp=0.86+rnd()*0.28, rot=rnd()*Math.PI, p1=rnd()*6.3, p2=rnd()*6.3, out=[];
+  for(let k=0;k<n;k++){
+    const t=k/n*Math.PI*2, rr=r*(1+0.12*Math.sin(3*t+p1)+0.07*Math.sin(5*t+p2)+0.06*(rnd()-0.5));
+    const ex=Math.cos(t)*rr*asp, ey=Math.sin(t)*rr/asp;
+    out.push([x+ex*Math.cos(rot)-ey*Math.sin(rot), y+ex*Math.sin(rot)+ey*Math.cos(rot)]);
+  }
+  return out;
+}
+const reachOf=(c)=>Math.max(...c.pts.map(q=>Math.hypot(q[0]-c.x,q[1]-c.y)));
+// Distance from a chamber's centre to its own wall in direction `ang`.
+function edgeAt(c, ang){
+  let best=c.pts[0], bd=9;
+  for(const q of c.pts){ const a=Math.atan2(q[1]-c.y, q[0]-c.x), d=Math.abs(Math.atan2(Math.sin(a-ang), Math.cos(a-ang))); if(d<bd){ bd=d; best=q; } }
+  return Math.hypot(best[0]-c.x, best[1]-c.y);
+}
+function floorLayout(dun, map, f){
+  const rooms=floorRooms(map,f), n=rooms.length, last=map.length-1;
+  const rnd=seedRng(hashStr(`${dun}|${f}|${map.length}|${rooms.map(r=>r.n).join("|")}`));
+  const free=(c,path)=>c[0]>=0&&c[0]<3&&c[1]>=0&&c[1]<3&&!path.some(q=>q[0]===c[0]&&q[1]===c[1]);
+  const nbrs=(c)=>[[c[0]+1,c[1]],[c[0]-1,c[1]],[c[0],c[1]+1],[c[0],c[1]-1]];
+  // A self-avoiding walk across a 3x3 board: one cell per room, in run order.
+  let path=[];
+  for(let tries=0;tries<200 && path.length<n;tries++){
+    path=[[Math.floor(rnd()*3), Math.floor(rnd()*3)]];
+    while(path.length<n){
+      const opts=nbrs(path[path.length-1]).filter(c=>free(c,path));
+      if(!opts.length) break;
+      path.push(opts[Math.floor(rnd()*opts.length)]);
+    }
+  }
+  const centre=(c)=>[FM_C0+c[0]*FM_CELL, FM_C0+c[1]*FM_CELL];
+  const chambers=rooms.map((r,k)=>{
+    const vault=r.i===last, [cx,cy]=centre(path[k]);
+    const jx=vault?0:(rnd()-0.5)*32, jy=vault?0:(rnd()-0.5)*32, rad=vault?94:64+rnd()*18;
+    const x=cx+jx, y=cy+jy, pts=blob(rnd,x,y,rad);
+    return {i:r.i, cell:path[k], x, y, r:rad, pts, feat:roomFeature(r,last)};
+  });
+  // Chambers in neighbouring cells may never touch: a touch would be a
+  // shortcut the rules do not have. Shrink toward the centre until clear.
+  const reach=(c)=>Math.max(...c.pts.map(q=>Math.hypot(q[0]-c.x,q[1]-c.y)));
+  const fit=(c,others,gap)=>{
+    for(let k=0;k<12;k++){
+      const bad=others.some(o=>o!==c && Math.hypot(o.x-c.x,o.y-c.y) < reach(o)+reach(c)+gap);
+      if(!bad) break;
+      c.pts=c.pts.map(q=>[c.x+(q[0]-c.x)*0.93, c.y+(q[1]-c.y)*0.93]); c.r*=0.93;
+    }
+  };
+  chambers.forEach(c=>fit(c,chambers,14));
+  chambers.forEach(c=>c.d=smoothPath(c.pts,true));
+  const wiggle=(a,b,amp)=>{
+    const dx=b[0]-a[0], dy=b[1]-a[1], L=Math.hypot(dx,dy)||1, nx=-dy/L, ny=dx/L;
+    const m1=(rnd()-0.5)*amp, m2=(rnd()-0.5)*amp;
+    return [a,[a[0]+dx/3+nx*m1, a[1]+dy/3+ny*m1],[a[0]+dx*2/3+nx*m2, a[1]+dy*2/3+ny*m2], b];
+  };
+  const passages=[];
+  for(let k=1;k<n;k++){
+    const a=chambers[k-1], b=chambers[k], pts=wiggle([a.x,a.y],[b.x,b.y],44);
+    passages.push({a:a.i, b:b.i, pts, d:smoothPath(pts,false), w:30+rnd()*10});
+  }
+  // Dead-end side caves in free cells beside the route: texture, not rooms.
+  const caves=[], want=1+(rnd()<0.55?1:0);
+  for(let tries=0;tries<20 && caves.length<want;tries++){
+    const k=Math.floor(rnd()*n), opts=nbrs(path[k]).filter(c=>free(c,path) && !caves.some(v=>v.cell[0]===c[0]&&v.cell[1]===c[1]));
+    if(!opts.length) continue;
+    const cell=opts[Math.floor(rnd()*opts.length)], [cx,cy]=centre(cell), p=chambers[k];
+    const x=cx+(rnd()-0.5)*40, y=cy+(rnd()-0.5)*40, rad=36+rnd()*16, pts=blob(rnd,x,y,rad,14);
+    const pp=wiggle([p.x,p.y],[x,y],30), v={cell, parent:p.i, x, y, r:rad, pts, pw:22+rnd()*6};
+    fit(v, chambers.concat(caves), 14);
+    caves.push(Object.assign(v, {d:smoothPath(v.pts,true), pd:smoothPath(pp,false)}));
+  }
+  const stair=(c, from, kind)=>{
+    const ang=Math.atan2(c.y-from[1], c.x-from[0])+(rnd()-0.5)*0.6, e=edgeAt(c,ang)-16;
+    return {x:c.x+Math.cos(ang)*e, y:c.y+Math.sin(ang)*e, ang, kind, at:c.i};
+  };
+  const first=chambers[0], fin=chambers[n-1];
+  const awayFrom=(c,o)=> o ? [o.x,o.y] : [FM_SIZE/2, FM_SIZE/2];
+  const stairs=[stair(first, awayFrom(first, chambers[1]), "up")];
+  if(fin.i!==last) stairs.push(stair(fin, awayFrom(fin, chambers[n-2]), "down"));
+  const torches=[];
+  chambers.forEach(c=>{
+    const m=2+Math.floor(rnd()*2), off=rnd()*6.3;
+    for(let k=0;k<m;k++){ const a=off+k*(6.283/m)+(rnd()-0.5)*0.7, e=edgeAt(c,a)-9; torches.push([c.x+Math.cos(a)*e, c.y+Math.sin(a)*e, c.i]); }
+  });
+  // Scatter for the room features, rolled here so drawing stays pure.
+  const scatter=(c,m,spread)=>Array.from({length:m},()=>{ const a=rnd()*6.283, d=Math.sqrt(rnd())*c.r*(spread||0.75); return [c.x+Math.cos(a)*d, c.y+Math.sin(a)*d, rnd()]; });
+  chambers.forEach(c=>{
+    c.scat=scatter(c,14);
+    c.ring=Array.from({length:16},(_,k)=>{ const a=k/16*6.283+rnd()*0.3; return [a, edgeAt(c,a), rnd()]; });
+    c.pool=blob(rnd, c.x+(rnd()-0.5)*c.r*0.3, c.y+(rnd()-0.5)*c.r*0.3, c.r*(0.42+rnd()*0.12), 14);
+  });
+  const channel = smoothPath([[-30, chambers[0].y+(rnd()-0.5)*80]].concat(chambers.map(c=>[c.x+(rnd()-0.5)*c.r*0.6, c.y+(rnd()-0.5)*c.r*0.6])).concat([[FM_SIZE+30, fin.y+(rnd()-0.5)*80]]), false);
+  return {dun, f, chambers, passages, caves, stairs, torches, channel};
+}
+
+function floorMapSVG(L, st){
+  const T=MAP_THEME[L.dun]||MAP_THEME.barrow, dk=[1,0.8,0.62][L.f];
+  const shade=(hex,k)=>{ const v=parseInt(hex.slice(1),16); return "#"+[16,8,0].map(s=>Math.round(((v>>s)&255)*k).toString(16).padStart(2,"0")).join(""); };
+  const floor=shade(T.floor,dk), wall=shade(T.wall,dk), hi=shade(T.hi,dk), f1=(v)=>v.toFixed(1);
+  const known=(i)=>st.explored(i), C=L.chambers.filter(c=>known(c.i));
+  // Unexplored rooms are not drawn at all. A passage out of a known room
+  // shows its first stretch, fading into the dark; the rest stays unknown.
+  const lanesSeen=[];
+  L.passages.forEach(p=>{
+    const ka=known(p.a), kb=known(p.b);
+    if(ka&&kb){ lanesSeen.push(p); return; }
+    if(!ka&&!kb) return;
+    const q=ka?p.pts:p.pts.slice().reverse(), mid=[q[2][0]*0.75+q[3][0]*0.25, q[2][1]*0.75+q[3][1]*0.25];
+    lanesSeen.push({...p, d:smoothPath([q[0],q[1],q[2],mid],false), stub:mid, to:ka?p.b:p.a});
+  });
+  const cavesSeen=L.caves.filter(v=>known(v.parent));
+  // Every walkable shape, painted `extra` px wider than it really is.
+  const body=(extra, col, dash)=>{
+    const da=dash?` stroke-dasharray="${dash}"`:"";
+    return lanesSeen.map(p=>`<path d="${p.d}" fill="none" stroke="${col}" stroke-width="${f1(p.w+extra)}" stroke-linecap="round"${da}/>`).join("")
+      +cavesSeen.map(v=>`<path d="${v.pd}" fill="none" stroke="${col}" stroke-width="${f1(v.pw+extra)}" stroke-linecap="round"${da}/>`).join("")
+      +C.concat(cavesSeen).map(c=>`<path d="${c.d}" fill="${dash?"none":col}" stroke="${col}" stroke-width="${extra}" stroke-linejoin="round"${da}/>`).join("");
+  };
+  // Frame what is known (never tighter than 420 units), so an early floor
+  // fills the panel instead of sitting small in one corner.
+  let vb=st.vb;
+  if(!vb){
+    const xs=[], ys=[];
+    C.concat(cavesSeen).forEach(c=>{ const R=reachOf(c); xs.push(c.x-R,c.x+R); ys.push(c.y-R,c.y+R); });
+    lanesSeen.forEach(p=>p.stub && (xs.push(p.stub[0]-40,p.stub[0]+40), ys.push(p.stub[1]-40,p.stub[1]+40)));
+    if(!xs.length){ vb=[0,0,FM_SIZE]; }
+    else {
+      const x0=Math.min(...xs)-60, x1=Math.max(...xs)+60, y0=Math.min(...ys)-70, y1=Math.max(...ys)+60;
+      const w=Math.min(FM_SIZE, Math.max(420, x1-x0, y1-y0));
+      vb=[Math.max(0,Math.min(FM_SIZE-w,(x0+x1-w)/2)), Math.max(0,Math.min(FM_SIZE-w,(y0+y1-w)/2)), w];
+    }
+  }
+  const [vx,vy,vw]=vb, ui=vw/FM_SIZE;
+  let s=`<svg class="fmap" viewBox="${f1(vx)} ${f1(vy)} ${f1(vw)} ${f1(vw)}" role="group" aria-label="Map of ${escAttr(st.title)}">
+  <defs>
+    <filter id="fmn" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="${L.f+3}"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0"/></filter>
+    <filter id="fmb" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="fms" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter>
+    <pattern id="fmg" width="19" height="19" patternUnits="userSpaceOnUse"><path d="M19 0H0V19" fill="none" stroke="#000" stroke-opacity=".38" stroke-width="1"/></pattern>
+    <radialGradient id="fmt"><stop offset="0" stop-color="${T.torch}" stop-opacity=".75"/><stop offset="1" stop-color="${T.torch}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="fmv"><stop offset="0" stop-color="${T.glow}" stop-opacity=".9"/><stop offset=".6" stop-color="${T.glow}" stop-opacity=".35"/><stop offset="1" stop-color="${T.glow}" stop-opacity="0"/></radialGradient>
+    <mask id="fmm"><rect width="${FM_SIZE}" height="${FM_SIZE}" fill="#000"/>${body(0,"#fff")}</mask>
+  </defs>
+  <rect x="-400" y="-400" width="${FM_SIZE+800}" height="${FM_SIZE+800}" fill="${T.rock}"/>
+  <rect width="${FM_SIZE}" height="${FM_SIZE}" filter="url(#fmn)" opacity=".7"/>
+  <g filter="url(#fmb)" opacity=".9">${body(44,"#000")}</g>
+  ${body(20,wall)}
+  <g opacity=".9">${body(9,hi,"2 9")}</g>
+  <g mask="url(#fmm)">
+    <rect width="${FM_SIZE}" height="${FM_SIZE}" fill="${floor}"/>
+    <rect width="${FM_SIZE}" height="${FM_SIZE}" filter="url(#fmn)" opacity=".45"/>`;
+  if(T.flood) s+=`<rect width="${FM_SIZE}" height="${FM_SIZE}" fill="${T.water}" opacity=".42"/>`;
+  if(T.channel) s+=`<path d="${L.channel}" fill="none" stroke="${T.water}" stroke-width="30" stroke-linecap="round" opacity=".9"/><path d="${L.channel}" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="2" stroke-dasharray="14 22"/>`;
+  C.forEach(c=>{ s+=featureSVG(c, T, L, f1); });
+  if(T.rails) lanesSeen.forEach(p=>{ s+=`<path d="${p.d}" fill="none" stroke="#3a2c22" stroke-width="16" stroke-dasharray="2 7"/><path d="${p.d}" fill="none" stroke="#9aa0a6" stroke-width="10" stroke-opacity=".7"/><path d="${p.d}" fill="none" stroke="${floor}" stroke-width="7"/>`; });
+  s+=`<rect width="${FM_SIZE}" height="${FM_SIZE}" fill="url(#fmg)"/></g>`;
+  // stairs, then torch light pooled over everything lit
+  L.stairs.forEach(t=>{
+    const deg=t.ang*180/Math.PI;
+    let steps=""; for(let k=0;k<5;k++) steps+=`<rect x="${-14+k*6}" y="-13" width="4" height="26" fill="${k%2?hi:"#d6cbb6"}" opacity="${t.kind==="down"?1-k*0.15:0.4+k*0.15}"/>`;
+    s+=`<g transform="translate(${f1(t.x)} ${f1(t.y)}) rotate(${f1(deg)})" opacity="${known(t.at)?1:0}"><rect x="-17" y="-16" width="34" height="32" rx="3" fill="${wall}"/>${steps}</g>`;
+  });
+  const lit=L.torches.filter(t=>known(t[2]));
+  s+=`<g style="mix-blend-mode:screen">`+lit.map(([x,y])=>`<circle cx="${f1(x)}" cy="${f1(y)}" r="34" fill="url(#fmt)"/>`).join("")+`</g>`;
+  s+=lit.map(([x,y])=>`<circle cx="${f1(x)}" cy="${f1(y)}" r="3.4" fill="${T.torch}"/><circle cx="${f1(x)}" cy="${f1(y)}" r="1.6" fill="#fff8e0"/>`).join("");
+  // the dark that a half-seen passage runs off into
+  const fades=lanesSeen.filter(p=>p.stub).map(p=>`<circle cx="${f1(p.stub[0])}" cy="${f1(p.stub[1])}" r="34"/>`).join("");
+  if(fades) s+=`<g fill="${T.rock}" filter="url(#fms)">${fades}</g>`;
+  // rooms: numbered, tappable; the unexplored give nothing away
+  const frontier=new Map(lanesSeen.filter(p=>p.stub).map(p=>[p.to,p.stub]));
+  L.chambers.filter(c=>known(c.i)||frontier.has(c.i)).forEach(c=>{
+    const k=known(c.i), here=c.i===st.at, pos=k?[c.x,c.y]:frontier.get(c.i), cx=pos[0], cy=pos[1], sel=c.i===st.sel, lbl=k ? `${c.i+1}. ${st.name(c.i)}` : "Unexplored chamber";
+    s+=`<g class="froom${sel?" sel":""}" tabindex="0" role="button" aria-label="${escAttr(lbl)}${here?" (you are here)":""}" onclick="G.mapSel(${c.i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();G.mapSel(${c.i})}">
+      <circle cx="${f1(cx)}" cy="${f1(cy)}" r="${f1(k?Math.max(26,c.r*0.9):26)}" fill="#000" fill-opacity="0" class="fhit"/>
+      ${sel?`<path d="${c.d}" fill="none" stroke="#e7c66b" stroke-width="3" stroke-dasharray="8 6"/>`:""}
+      <circle cx="${f1(cx)}" cy="${f1(cy-(here?34:0))}" r="13" fill="${k?"#120e0a":"#000"}" fill-opacity="${k?.82:.6}" stroke="${k?"#e7c66b":"#5a5045"}" stroke-width="1.5"/>
+      <text x="${f1(cx)}" y="${f1(cy-(here?34:0)+4.5)}" class="flbl" fill="${k?"#f1e6cf":"#7d7264"}">${k?c.i+1:"?"}</text>
+    </g>`;
+    if(here) s+=`<g class="fparty" transform="translate(${f1(c.x)} ${f1(c.y+6)})" pointer-events="none"><circle r="22" class="fpulse" fill="none" stroke="#e7c66b" stroke-width="3"/><circle r="13" fill="#e7c66b" stroke="#120e0a" stroke-width="2"/><path d="M-6 -6H6V1Q6 7 0 9Q-6 7 -6 1Z" fill="#120e0a"/></g>`;
+  });
+  // compass and scale, like a printed battle map
+  s+=`<g transform="translate(${f1(vx)} ${f1(vy)}) scale(${ui.toFixed(3)})"><g transform="translate(46 50)" opacity=".85" pointer-events="none"><path d="M0 -28L5 -5L28 0L5 5L0 28L-5 5L-28 0L-5 -5Z" fill="#cfc4ae"/><path d="M0 -28L5 -5L0 0Z M28 0L5 5L0 0Z M0 28L-5 5L0 0Z M-28 0L-5 -5L0 0Z" fill="#6f6556"/><circle r="4" fill="${T.rock}"/><text y="-34" class="fcomp">N</text></g>
+  <text x="18" y="104" class="fscale">1 SQUARE = 5 FEET</text>
+  <text x="${FM_SIZE-18}" y="${FM_SIZE-16}" class="fcart" text-anchor="end">${escHtml(FLOOR_BANDS[L.f].toUpperCase())} · ${escHtml(st.title.toUpperCase())}</text></g>
+  </svg>`;
+  return s;
+}
+function featureSVG(c, T, L, f1){
+  const feat=c.feat||T.base, out=[];
+  switch(feat){
+    case "vault":
+      out.push(`<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="${f1(c.r*1.15)}" fill="url(#fmv)"/>`);
+      c.ring.forEach(([a,e,q])=>{ const r0=e-4, r1=e-18-q*22, w=0.09+q*0.06;
+        out.push(`<path d="M${f1(c.x+Math.cos(a-w)*r0)} ${f1(c.y+Math.sin(a-w)*r0)}L${f1(c.x+Math.cos(a)*r1)} ${f1(c.y+Math.sin(a)*r1)}L${f1(c.x+Math.cos(a+w)*r0)} ${f1(c.y+Math.sin(a+w)*r0)}Z" fill="${T.glow}" fill-opacity="${(0.55+q*0.4).toFixed(2)}" stroke="#fff" stroke-opacity=".35" stroke-width=".8"/>`); });
+      out.push(`<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="26" fill="#000" fill-opacity=".25" stroke="${T.glow}" stroke-opacity=".8" stroke-width="2"/><circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="16" fill="none" stroke="${T.glow}" stroke-opacity=".5"/>`);
+      break;
+    case "water":
+      out.push(`<path d="${smoothPath(c.pool,true)}" fill="${T.water}"/><path d="${smoothPath(c.pool,true)}" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="2" transform="translate(${f1(c.x*0.12)} ${f1(c.y*0.12)}) scale(.88)"/>`);
+      break;
+    case "roots":
+      c.ring.slice(0,7).forEach(([a,e,q])=>{ const r0=e+4, r1=e*(0.25+q*0.3), bend=(q-0.5)*1.1;
+        out.push(`<path d="M${f1(c.x+Math.cos(a)*r0)} ${f1(c.y+Math.sin(a)*r0)}Q${f1(c.x+Math.cos(a+bend)*e*0.7)} ${f1(c.y+Math.sin(a+bend)*e*0.7)} ${f1(c.x+Math.cos(a+bend*1.4)*r1)} ${f1(c.y+Math.sin(a+bend*1.4)*r1)}" fill="none" stroke="#3b2a1a" stroke-width="${f1(3+q*4)}" stroke-linecap="round"/>`); });
+      break;
+    case "rails": {
+      const a=c.ring[0][0], dx=Math.cos(a)*c.r*0.95, dy=Math.sin(a)*c.r*0.95, nx=-Math.sin(a)*7, ny=Math.cos(a)*7;
+      out.push(`<path d="M${f1(c.x-dx)} ${f1(c.y-dy)}L${f1(c.x+dx)} ${f1(c.y+dy)}" stroke="#3a2c22" stroke-width="22" stroke-dasharray="3 7"/>`);
+      [-1,1].forEach(sg=>out.push(`<path d="M${f1(c.x-dx+nx*sg)} ${f1(c.y-dy+ny*sg)}L${f1(c.x+dx+nx*sg)} ${f1(c.y+dy+ny*sg)}" stroke="#b9bec4" stroke-width="2.4"/>`));
+      break; }
+    case "bones":
+      c.scat.forEach(([x,y,q])=>out.push(q<0.5 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(1.6+q*3)}" fill="${MAP_THEME.barrow.deco}" fill-opacity=".7"/>`
+        : `<path d="M${f1(x-4)} ${f1(y-2)}L${f1(x+4)} ${f1(y+2)}" stroke="${MAP_THEME.barrow.deco}" stroke-opacity=".6" stroke-width="1.8" stroke-linecap="round"/>`));
+      break;
+    case "embers":
+      out.push(`<circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="30" fill="url(#fmt)"/><circle cx="${f1(c.x)}" cy="${f1(c.y)}" r="10" fill="#2a1a10" stroke="#5a3a22" stroke-width="3"/>`);
+      c.scat.slice(0,6).forEach(([x,y,q])=>out.push(`<circle cx="${f1((x+c.x*2)/3)}" cy="${f1((y+c.y*2)/3)}" r="${f1(1+q*1.6)}" fill="#ff8a3a"/>`));
+      break;
+    case "altar":
+      out.push(`<rect x="${f1(c.x-15)}" y="${f1(c.y-c.r*0.45-9)}" width="30" height="18" rx="2" fill="#3a332c" stroke="#8a7d6a" stroke-width="1.5"/>`);
+      [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a,b])=>out.push(`<circle cx="${f1(c.x+a*c.r*0.45)}" cy="${f1(c.y+b*c.r*0.4)}" r="6" fill="#4a4239" stroke="#9a8c78" stroke-width="1.5"/>`));
+      break;
+    case "coral":
+      c.ring.forEach(([a,e,q])=>{ const d=e-10-q*10; out.push(`<circle cx="${f1(c.x+Math.cos(a)*d)}" cy="${f1(c.y+Math.sin(a)*d)}" r="${f1(3+q*5)}" fill="${q<0.4?"#ff7a6b":q<0.7?"#ffb36b":"#c77dff"}" fill-opacity=".8"/>`); });
+      break;
+    case "trees":
+      c.ring.filter((_,k)=>k%3===0).forEach(([a,e,q])=>{ const d=e-6; out.push(`<circle cx="${f1(c.x+Math.cos(a)*d)}" cy="${f1(c.y+Math.sin(a)*d)}" r="${f1(10+q*8)}" fill="#1c2913" stroke="#2f4220" stroke-width="3"/>`); });
+      break;
+    case "pews":
+      for(let k=-2;k<=2;k++) out.push(`<rect x="${f1(c.x-c.r*0.5)}" y="${f1(c.y+k*13-3)}" width="${f1(c.r*0.38)}" height="6" fill="#2a2420"/><rect x="${f1(c.x+c.r*0.12)}" y="${f1(c.y+k*13-3)}" width="${f1(c.r*0.38)}" height="6" fill="#2a2420"/>`);
+      break;
+    case "tiles":
+      out.push(`<path d="${c.d}" fill="none" stroke="#d9d2c0" stroke-opacity=".35" stroke-width="6" stroke-dasharray="6 3"/>`);
+      break;
+  }
+  return out.join("");
 }
 // em:-1 => procedural sigil derived from the name. Otherwise an emblem index.
 function autoAvatar(name){
@@ -2266,7 +2587,7 @@ function apply(events){
       }
       case "unlocked": { const rm=S.map[S.at]; if(rm.lock){ rm.lock.opened=true; rm.lock.by=e.src; } break; }
       case "itemused": { const p=PC(e.src); const i=p.inv.indexOf(e.item); if(i>=0) p.inv.splice(i,1); break; }
-      case "move": S.at=e.to; break;
+      case "move": S.at=e.to; if(S.map[e.to]) S.map[e.to].seen=true; break;
       case "grow": {
         const p=PC(e.vs), d=ROOTS[e.id];
         p.roots=[...rootsOf(p), {id:e.id, r:e.r, c:e.c, f:e.f}];
@@ -2301,6 +2622,7 @@ function apply(events){
                           `and ${DUNGEONS[S.dun].goal} to find.`);
         }
         S.at=e.to;
+        if(S.map[e.to]) S.map[e.to].seen=true;
         ensureLockAhead();
         break;
       case "searched": S.map[S.at].searched=true; break;
@@ -4644,6 +4966,9 @@ help(){
        exactly as before. In multiplayer, only the host needs it.</p>
 
     <h3 style="margin-top:22px">Rusty keys</h3>
+    <p>The <b>Map</b> tab charts the floor you are on: 🗺 Surface, Depth and The Deep, three floors to every
+       dungeon, each drawn in that dungeon's own look and redrawn as you go down. Rooms you have not reached
+       stay dark. Viewing it never costs a turn.</p>
     <p>Most delves hide a 🗝 rusty key in an early room — if something glints, search. Somewhere
        after it is a locked chest or door. Unlock it for treasure, potions and experience. Chests
        are usually just chests.</p>
@@ -4727,16 +5052,78 @@ openSheet(){
 /* ---- tabs: Adventure | Roots. Viewing never costs a turn. ---- */
 view:"adv",
 tab(v){
-  G.view = v==="roots" && S ? "roots" : "adv";
-  const roots=G.view==="roots";
+  G.view = (v==="roots"||v==="map") && S ? v : "adv";
+  const roots=G.view==="roots", mapv=G.view==="map", adv=G.view==="adv";
   document.getElementById("rootsview").hidden=!roots;
-  document.getElementById("log").hidden=roots;
-  document.getElementById("ctl").hidden=roots;
-  [["tabadv",!roots],["tabroots",roots]].forEach(([id,on])=>{
+  document.getElementById("mapview").hidden=!mapv;
+  document.getElementById("log").hidden=!adv;
+  document.getElementById("ctl").hidden=!adv;
+  [["tabadv",adv],["tabroots",roots],["tabmap",mapv]].forEach(([id,on])=>{
     const t=document.getElementById(id); t.classList.toggle("on",on); t.setAttribute("aria-selected",on?"true":"false");
   });
   if(roots){ G.rsel=null; G.renderRoots(); }
+  else if(mapv){ G.msel=null; G.mzoom=false; G.renderMap(); }
   else focusTxt();
+},
+
+/* ---- the Map view: the floor the party stands on ---- */
+// A new floor (or a new dungeon, or a new run) says so once in this
+// player's own log and lights the tab. Local to each screen: nothing is sent.
+floorWatch(){
+  if(!S || !S.map) return null;
+  const key=`${S.dun}:${floorOf(S.at)}:${S.map[0].n}|${S.map.length}`;
+  const prev=G._floorKey; G._floorKey=key;
+  if(!prev || prev===key) return null;
+  const f=floorOf(S.at), title=(FLOOR_NAMES[S.dun]||FLOOR_NAMES.barrow)[f];
+  out(`<span class="sys">🗺 ${escHtml(FLOOR_BANDS[f])}: <b>${escHtml(title)}</b>. The map is redrawn.</span>`, true);
+  const b=document.getElementById("mapbadge"); if(b && G.view!=="map") b.hidden=false;
+  return key;
+},
+msel:null, mzoom:false,
+mapSel(i){ G.msel = G.msel===i ? null : i; G.renderMap(); },
+mapZoom(){ G.mzoom=!G.mzoom; G.renderMap(); },
+renderMap(){
+  const el=document.getElementById("mapview");
+  if(!el || !S || !S.map) return;
+  const f=floorOf(S.at), D=DUNGEONS[S.dun], title=(FLOOR_NAMES[S.dun]||FLOOR_NAMES.barrow)[f];
+  const key=`${S.dun}:${f}:${S.map.map(r=>r.n).join("|")}`;
+  if(G._mapKey!==key){ G._mapKey=key; G._mapL=floorLayout(S.dun, S.map, f); }
+  const L=G._mapL, rooms=floorRooms(S.map,f), here=L.chambers.find(c=>c.i===S.at);
+  const vb = G.mzoom && here ? [Math.max(0,Math.min(FM_SIZE-320,here.x-160)), Math.max(0,Math.min(FM_SIZE-320,here.y-160)), 320] : null;
+  const ex=(i)=>floorExplored(S.map[i], S.at);
+  const svg=floorMapSVG(L, {at:S.at, sel:G.msel, title, vb, explored:ex, name:(i)=>S.map[i].n});
+  const status=(r)=>{
+    if(!ex(r.i)) return "unexplored";
+    const b=[];
+    if(r.i===S.at) b.push("you are here");
+    if(r.i===S.map.length-1) b.push(S.flags.crown?"emptied":"the vault");
+    if(r.cleared) b.push("cleared");
+    if(r.searched) b.push("searched");
+    if(r.lock) b.push(r.lock.opened?`${r.lock.kind} opened`:`locked ${r.lock.kind}`);
+    return b.join(" · ") || "explored";
+  };
+  const sel = G.msel!=null ? S.map[G.msel] : null;
+  const detail = !sel ? `<p class="dim">Tap a ${escHtml(PLACE())} on the map, or in the list, to see what you know of it.</p>`
+    : ex(sel.i) ? `<div class="rnote"><b>${escHtml(sel.n)}</b><br>${escHtml(sel.f)}<br><span class="dim">${escHtml(status(sel))}</span></div>`
+    : `<div class="rnote quiet"><b>Unexplored</b><br>Nobody has been this far yet.</div>`;
+  const next = f<2 ? `Stairs at the far end lead down to ${escHtml(FLOOR_BANDS[f+1])}.` : `The vault lies at the bottom of this floor.`;
+  el.innerHTML=`<div class="rhead">
+      <span><b>${escHtml(D.name)}</b> <span class="dim">Floor ${f+1} of 3</span></span>
+      <span class="sp"></span>
+      ${here?`<button class="tb" onclick="G.mapZoom()" aria-pressed="${G.mzoom}">${G.mzoom?"Whole floor":"Zoom to party"}</button>`:""}
+      <button class="tb hot" onclick="G.tab('adv')">Back to the delve</button>
+    </div>
+    <div class="rbody">
+      <div class="fmapwrap">${svg}</div>
+      <aside class="rpanel" aria-live="polite">
+        <div class="rkick">${escHtml(FLOOR_BANDS[f].toUpperCase())}</div>
+        <h3>${escHtml(title)}</h3>
+        <div class="frooms">${rooms.map(r=>`<button class="frow${ex(r.i)?"":" dark"}${G.msel===r.i?" sel":""}" onclick="G.mapSel(${r.i})"><b>${r.i+1}</b><span>${ex(r.i)?escHtml(r.n):"Unexplored"}</span><s>${escHtml(status(r))}</s></button>`).join("")}</div>
+        ${detail}
+        <p class="rhelp dim">${next} The map redraws each time the party reaches a new floor.</p>
+      </aside>
+    </div>`;
+  const b=document.getElementById("mapbadge"); if(b) b.hidden=true;
 },
 
 /* ---- the Roots view ---- */
@@ -5280,6 +5667,8 @@ function sync(){
   if(badge){ badge.textContent=left; badge.hidden=!left; }
   if(mr) mr.textContent = left ? `${left} to grow` : "";
   if(G.view==="roots") G.renderRoots();
+  G.floorWatch();
+  if(G.view==="map") G.renderMap();
 
   autosave();
 }
